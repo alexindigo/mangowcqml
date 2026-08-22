@@ -22,10 +22,32 @@ MangoConnection* MangoConnection::create(QQmlEngine* engine, QJSEngine* scriptEn
 
 MangoConnection::MangoConnection(QObject* parent) : QObject(parent) {
     m_reconnectTimer.setSingleShot(true);
-    connect(&m_reconnectTimer, &QTimer::timeout, this, &MangoConnection::connectToSocket);
+    connect(&m_reconnectTimer, &QTimer::timeout, this, [this]() {
+        // Reconnect watch sockets that dropped
+        for (auto it = m_watchSockets.begin(); it != m_watchSockets.end(); ++it) {
+            if (it.value() && it.value()->state() == QLocalSocket::UnconnectedState) {
+                it.value()->connectToServer(m_socketPath);
+            }
+        }
+    });
 
     discoverSocket();
-    connectToSocket();
+
+    // Establish the connection by creating a probe socket that connects
+    // to the mmsg socket. This sets m_connected when the probe connects.
+    if (!m_socketPath.isEmpty()) {
+        auto* probe = new QLocalSocket(this);
+        connect(probe, &QLocalSocket::connected, this, [this, probe]() {
+            onSocketConnected(probe);
+        });
+        connect(probe, &QLocalSocket::disconnected, this, [this, probe]() {
+            onSocketDisconnected(probe);
+        });
+        connect(probe, &QLocalSocket::errorOccurred, this, [this, probe](QLocalSocket::LocalSocketError error) {
+            onSocketError(error, probe);
+        });
+        probe->connectToServer(m_socketPath);
+    }
 }
 
 MangoConnection::~MangoConnection() {
@@ -59,34 +81,16 @@ void MangoConnection::discoverSocket() {
     emit errorChanged();
 }
 
-void MangoConnection::connectToSocket() {
-    if (m_socketPath.isEmpty()) {
-        scheduleReconnect();
-        return;
-    }
-
-    if (m_socket) {
-        m_socket->disconnectFromServer();
-        m_socket->deleteLater();
-    }
-
-    m_socket = new QLocalSocket(this);
-    connect(m_socket, &QLocalSocket::connected, this, &MangoConnection::onSocketConnected);
-    connect(m_socket, &QLocalSocket::disconnected, this, &MangoConnection::onSocketDisconnected);
-    connect(m_socket, &QLocalSocket::errorOccurred, this, &MangoConnection::onSocketError);
-    connect(m_socket, &QLocalSocket::readyRead, this, &MangoConnection::onSocketReadyRead);
-
-    m_socket->connectToServer(m_socketPath);
-}
-
 void MangoConnection::disconnect() {
     m_manualDisconnect = true;
     m_reconnectTimer.stop();
-    if (m_socket) {
-        m_socket->disconnectFromServer();
-        m_socket->deleteLater();
-        m_socket = nullptr;
+    for (auto it = m_watchSockets.begin(); it != m_watchSockets.end(); ++it) {
+        if (it.value()) {
+            it.value()->disconnectFromServer();
+            it.value()->deleteLater();
+        }
     }
+    m_watchSockets.clear();
     m_connected = false;
     emit connectionStateChanged();
 }
@@ -97,33 +101,44 @@ void MangoConnection::scheduleReconnect() {
     m_reconnectDelay = qMin(m_reconnectDelay * 2, MAX_RECONNECT_DELAY);
 }
 
-void MangoConnection::onSocketConnected() {
-    m_connected = true;
+void MangoConnection::onSocketConnected(QLocalSocket* socket) {
+    Q_UNUSED(socket);
+    qDebug() << "MangoConnection: watch socket connected";
     m_reconnectDelay = 500;
-    emit connectionStateChanged();
+    if (!m_connected) {
+        m_connected = true;
+        emit connectionStateChanged();
+    }
 }
 
-void MangoConnection::onSocketDisconnected() {
-    m_connected = false;
-    emit connectionStateChanged();
+void MangoConnection::onSocketDisconnected(QLocalSocket* socket) {
+    Q_UNUSED(socket);
+    if (m_connected) {
+        m_connected = false;
+        emit connectionStateChanged();
+    }
     scheduleReconnect();
 }
 
-void MangoConnection::onSocketError(QLocalSocket::LocalSocketError error) {
+void MangoConnection::onSocketError(QLocalSocket::LocalSocketError error, QLocalSocket* socket) {
     Q_UNUSED(error);
-    m_errorString = m_socket ? m_socket->errorString() : "Unknown socket error";
+    Q_UNUSED(socket);
+    m_errorString = socket ? socket->errorString() : "Unknown socket error";
     emit errorChanged();
-    m_connected = false;
-    emit connectionStateChanged();
+    if (m_connected) {
+        m_connected = false;
+        emit connectionStateChanged();
+    }
     scheduleReconnect();
 }
 
-void MangoConnection::onSocketReadyRead() {
-    if (!m_socket) return;
+void MangoConnection::onSocketReadyRead(QLocalSocket* socket) {
+    if (!socket) return;
 
-    // Read all available lines
-    static QByteArray buffer;
-    buffer.append(m_socket->readAll());
+    // Read all available lines from this socket
+    static QMap<QLocalSocket*, QByteArray> buffers;
+    QByteArray& buffer = buffers[socket];
+    buffer.append(socket->readAll());
 
     while (true) {
         const int newline = buffer.indexOf('\n');
@@ -136,45 +151,85 @@ void MangoConnection::onSocketReadyRead() {
             emit messageReceived(line);
         }
     }
+
+    if (buffer.isEmpty()) {
+        buffers.remove(socket);
+    }
 }
 
-void MangoConnection::sendCommand(const QString& command) {
-    if (!m_socket || !m_connected) return;
-    m_socket->write(command.toUtf8() + '\n');
-    m_socket->flush();
+void MangoConnection::sendCommand(QLocalSocket* socket, const QString& command) {
+    if (!socket || !m_connected) return;
+    socket->write(command.toUtf8() + '\n');
+    socket->flush();
 }
 
 void MangoConnection::query(const QString& verb, const QString& args, std::function<void(const QString&)> callback) {
-    if (!m_socket || !m_connected) {
-        callback(QString());
-        return;
-    }
+    // For one-shot queries, use a dedicated short-lived connection
+    auto* socket = new QLocalSocket(this);
+    socket->connectToServer(m_socketPath);
 
-    // For one-shot queries, we send the command and read the response
-    // The response comes back as a JSON line
-    QString cmd = verb;
-    if (!args.isEmpty()) {
-        cmd += " " + args;
-    }
+    connect(socket, &QLocalSocket::connected, this, [this, socket, verb, args, callback]() {
+        QString cmd = verb;
+        if (!args.isEmpty()) {
+            cmd += " " + args;
+        }
+        socket->write(cmd.toUtf8() + '\n');
+        socket->flush();
+    });
 
-    // We need to track this query and match the response
-    // For simplicity, we'll use a one-shot approach: send and read the next line
-    // This is a simplified implementation — a full one would use a request/response map
-    sendCommand(cmd);
+    connect(socket, &QLocalSocket::readyRead, this, [socket, callback]() {
+        const QString response = QString::fromUtf8(socket->readAll());
+        callback(response);
+        socket->disconnectFromServer();
+        socket->deleteLater();
+    });
 
-    // Note: the response will come via messageReceived signal
-    // The caller should connect to messageReceived to get the response
-    Q_UNUSED(callback);
+    connect(socket, &QLocalSocket::disconnected, socket, &QLocalSocket::deleteLater);
 }
 
 bool MangoConnection::watch(const QString& verb, const QString& args) {
-    if (!m_socket || !m_connected) return false;
-
-    QString cmd = "watch " + verb;
-    if (!args.isEmpty()) {
-        cmd += " " + args;
+    if (m_socketPath.isEmpty()) {
+        qWarning() << "MangoConnection::watch: no socket path";
+        return false;
     }
 
-    sendCommand(cmd);
+    // Idempotent: one watch socket per verb+args key
+    const QString key = verb + ":" + args;
+    if (m_watchSockets.contains(key)) {
+        return true;
+    }
+
+    qDebug() << "MangoConnection::watch:" << verb << args;
+    // Each watch stream gets its own QLocalSocket connection (mmsg-style)
+    connectWatchSocket(verb, args);
     return true;
+}
+
+void MangoConnection::connectWatchSocket(const QString& verb, const QString& args) {
+    auto* socket = new QLocalSocket(this);
+    const QString key = verb + ":" + args;
+    m_watchSockets[key] = socket;
+
+    connect(socket, &QLocalSocket::connected, this, [this, socket, verb, args]() {
+        onSocketConnected(socket);
+        // Send the watch command once connected
+        QString cmd = "watch " + verb;
+        if (!args.isEmpty()) {
+            cmd += " " + args;
+        }
+        sendCommand(socket, cmd);
+    });
+    connect(socket, &QLocalSocket::disconnected, this, [this, socket]() {
+        qDebug() << "MangoConnection: watch socket disconnected";
+        onSocketDisconnected(socket);
+    });
+    connect(socket, &QLocalSocket::errorOccurred, this, [this, socket](QLocalSocket::LocalSocketError error) {
+        qWarning() << "MangoConnection: watch socket error:" << socket->errorString();
+        onSocketError(error, socket);
+    });
+    connect(socket, &QLocalSocket::readyRead, this, [this, socket]() {
+        onSocketReadyRead(socket);
+    });
+
+    socket->connectToServer(m_socketPath);
 }

@@ -22,15 +22,15 @@ public:
     static MangoEvents* create(QQmlEngine* engine, QJSEngine* scriptEngine);
 
     // Cached snapshot getters — for late subscribers
-    QVariantList lastClientsSnapshot() const { return m_lastClients; }
-    QVariantList lastMonitorsSnapshot() const { return m_lastMonitors; }
-    QVariantList lastTagsSnapshot() const { return m_lastTags; }
-    QVariantMap lastFocusingClientSnapshot() const { return m_lastFocusingClient; }
-    QString lastKeymodeSnapshot() const { return m_lastKeymode; }
-    QString lastKeyboardLayoutSnapshot() const { return m_lastKeyboardLayout; }
+    Q_INVOKABLE QVariantList lastClientsSnapshot() const { return m_lastClients; }
+    Q_INVOKABLE QVariantList lastMonitorsSnapshot() const { return m_lastMonitors; }
+    Q_INVOKABLE QVariantList lastTagsSnapshot() const { return m_lastTags; }
+    Q_INVOKABLE QVariantMap lastFocusingClientSnapshot() const { return m_lastFocusingClient; }
+    Q_INVOKABLE QString lastKeymodeSnapshot() const { return m_lastKeymode; }
+    Q_INVOKABLE QString lastKeyboardLayoutSnapshot() const { return m_lastKeyboardLayout; }
 
-    // Subscribe to watch streams
-    void subscribeWatchStreams();
+    // Subscribe to watch streams (call after MangoConnection is ready)
+    Q_INVOKABLE void subscribeWatchStreams();
 
 signals:
     // Typed signals
@@ -67,4 +67,6 @@ private:
     QVariantMap m_lastFocusingClient;
     QString m_lastKeymode;
     QString m_lastKeyboardLayout;
+
+    bool m_connectedToConnection = false;
 };

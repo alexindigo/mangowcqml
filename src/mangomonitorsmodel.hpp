@@ -35,6 +35,7 @@ public:
         KeyboardlayoutRole,
         MonitorRole,
     };
+    Q_ENUM(Roles)
 
     explicit MangoMonitorsModel(QObject* parent = nullptr);
 

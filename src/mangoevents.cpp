@@ -22,25 +22,28 @@ MangoEvents* MangoEvents::create(QQmlEngine* engine, QJSEngine* scriptEngine) {
 }
 
 MangoEvents::MangoEvents(QObject* parent) : QObject(parent) {
-    // Connect to the connection's message signal
-    connect(MangoConnection::instance(), &MangoConnection::messageReceived,
-            this, &MangoEvents::onMessageReceived);
-
-    // Subscribe to watch streams when connection is established
-    connect(MangoConnection::instance(), &MangoConnection::connectionStateChanged,
-            this, [this]() {
-                if (MangoConnection::instance()->isConnected()) {
-                    subscribeWatchStreams();
-                }
-            });
+    // Don't connect in constructor — MangoConnection might not be created yet.
+    // Connect when the first message is received or when connection state changes.
 }
 
 MangoEvents::~MangoEvents() = default;
 
 void MangoEvents::subscribeWatchStreams() {
     auto* conn = MangoConnection::instance();
-    if (!conn || !conn->isConnected()) return;
+    if (!conn || !conn->isConnected()) {
+        qWarning() << "MangoEvents::subscribeWatchStreams: not connected";
+        return;
+    }
 
+    // Wire the connection's raw messages into this dispatcher (once).
+    // Done here rather than in the constructor because both are lazily-created
+    // QML singletons and creation order is not guaranteed.
+    if (!m_connectedToConnection) {
+        connect(conn, &MangoConnection::messageReceived, this, &MangoEvents::onMessageReceived);
+        m_connectedToConnection = true;
+    }
+
+    qDebug() << "MangoEvents::subscribeWatchStreams: subscribing to watch streams";
     conn->watch("all-clients", "");
     conn->watch("all-monitors", "");
     conn->watch("all-tags", "");
@@ -73,18 +76,20 @@ void MangoEvents::dispatchEvent(const QString& line) {
     // mangowc watch streams send full state blobs
     // The blob type is determined by the top-level keys
 
-    if (obj.contains("all_clients")) {
-        handleClients(obj["all_clients"].toVariant());
-    } else if (obj.contains("all_monitors")) {
-        handleMonitors(obj["all_monitors"].toVariant());
+    if (obj.contains("clients")) {
+        handleClients(obj["clients"].toVariant());
+    } else if (obj.contains("monitors")) {
+        handleMonitors(obj["monitors"].toVariant());
     } else if (obj.contains("all_tags")) {
         handleTags(obj["all_tags"].toVariant());
-    } else if (obj.contains("client")) {
-        handleFocusingClient(obj["client"].toVariant());
+    } else if (obj.contains("id") && obj.contains("title")) {
+        // focusing-client is a direct client object, no wrapper key
+        handleFocusingClient(obj.toVariantMap());
     } else if (obj.contains("keymode")) {
         handleKeymode(obj["keymode"].toVariant());
-    } else if (obj.contains("keyboardlayout")) {
-        handleKeyboardLayout(obj["keyboardlayout"].toVariant());
+    } else if (obj.contains("layout")) {
+        // keyboardlayout watch sends {"layout":"..."}
+        handleKeyboardLayout(obj["layout"].toVariant());
     } else {
         emit rawEvent("unknown", obj.toVariantMap());
     }

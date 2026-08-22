@@ -22,6 +22,7 @@ public:
         FocusedClientRole,
         TagRole,
     };
+    Q_ENUM(Roles)
 
     explicit MangoTagsModel(QObject* parent = nullptr);
 

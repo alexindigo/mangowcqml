@@ -32,6 +32,7 @@ public:
         HeightRole,
         ClientRole,
     };
+    Q_ENUM(Roles)
 
     explicit MangoWindowsModel(QObject* parent = nullptr);
 

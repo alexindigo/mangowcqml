@@ -4,11 +4,13 @@
 #include <QLocalSocket>
 #include <QTimer>
 #include <QString>
+#include <QMap>
 #include <QQmlEngine>
 #include <qqmlintegration.h>
 
 // Singleton managing the mangowc IPC socket connection
 // Handles: discovery, connection, reconnect, watch stream subscriptions
+// Each watch stream gets its own QLocalSocket connection (mmsg-style)
 class MangoConnection : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -29,7 +31,7 @@ public:
     // Send a one-shot query (get verb) with a callback
     void query(const QString& verb, const QString& args, std::function<void(const QString&)> callback);
 
-    // Subscribe to a watch stream
+    // Subscribe to a watch stream on its own connection
     bool watch(const QString& verb, const QString& args);
 
     // Disconnect and clean up
@@ -39,26 +41,27 @@ signals:
     void connectionStateChanged();
     void socketPathChanged();
     void errorChanged();
-    void messageReceived(const QString& line);  // raw JSON line from the socket
+    void messageReceived(const QString& line);  // raw JSON line from any watch socket
 
 private slots:
-    void onSocketConnected();
-    void onSocketDisconnected();
-    void onSocketError(QLocalSocket::LocalSocketError error);
-    void onSocketReadyRead();
+    void onSocketConnected(QLocalSocket* socket);
+    void onSocketDisconnected(QLocalSocket* socket);
+    void onSocketError(QLocalSocket::LocalSocketError error, QLocalSocket* socket);
+    void onSocketReadyRead(QLocalSocket* socket);
 
 private:
     explicit MangoConnection(QObject* parent = nullptr);
     ~MangoConnection() override;
 
-    void connectToSocket();
+    void connectWatchSocket(const QString& verb, const QString& args);
     void discoverSocket();
     void scheduleReconnect();
-    void sendCommand(const QString& command);
+    void sendCommand(QLocalSocket* socket, const QString& command);
 
     static MangoConnection* s_instance;
 
-    QLocalSocket* m_socket = nullptr;
+    // One socket per watch stream (mmsg uses separate connections per watch)
+    QMap<QString, QLocalSocket*> m_watchSockets;
     QString m_socketPath;
     QString m_errorString;
     bool m_connected = false;
