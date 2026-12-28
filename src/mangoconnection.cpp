@@ -163,28 +163,8 @@ void MangoConnection::sendCommand(QLocalSocket* socket, const QString& command) 
     socket->flush();
 }
 
-void MangoConnection::query(const QString& verb, const QString& args, std::function<void(const QString&)> callback) {
-    // For one-shot queries, use a dedicated short-lived connection
-    auto* socket = new QLocalSocket(this);
-    socket->connectToServer(m_socketPath);
-
-    connect(socket, &QLocalSocket::connected, this, [this, socket, verb, args, callback]() {
-        QString cmd = verb;
-        if (!args.isEmpty()) {
-            cmd += " " + args;
-        }
-        socket->write(cmd.toUtf8() + '\n');
-        socket->flush();
-    });
-
-    connect(socket, &QLocalSocket::readyRead, this, [socket, callback]() {
-        const QString response = QString::fromUtf8(socket->readAll());
-        callback(response);
-        socket->disconnectFromServer();
-        socket->deleteLater();
-    });
-
-    connect(socket, &QLocalSocket::disconnected, socket, &QLocalSocket::deleteLater);
+void MangoConnection::query(const QString& verb, const QString& args, MangoQuery::Done done) {
+    MangoQuery::start(m_socketPath, args.isEmpty() ? verb : verb + " " + args, std::move(done), this);
 }
 
 bool MangoConnection::watch(const QString& verb, const QString& args) {

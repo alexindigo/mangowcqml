@@ -29,6 +29,10 @@ QVariantMap MangoJson::parse(const QString& json) const {
     return {};
 }
 
+QString MangoJson::errorOf(const QString& reply) {
+    return QJsonDocument::fromJson(reply.toUtf8()).object().value(QLatin1String("error")).toString();
+}
+
 QString MangoJson::toCamelCase(const QString& snakeCase) const {
     QString result;
     bool upperNext = false;

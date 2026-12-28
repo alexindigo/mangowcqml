@@ -1,6 +1,8 @@
 #include "mangorequests.hpp"
 #include "mangoconnection.hpp"
+#include "mangojson.hpp"
 
+#include <QPointer>
 #include <QQmlEngine>
 
 MangoRequests* MangoRequests::s_instance = nullptr;
@@ -65,22 +67,14 @@ MangoPendingReply* MangoRequests::doQuery(const QString& verb, const QString& ar
         return reply;
     }
 
-    QString cmd = verb;
-    if (!args.isEmpty()) {
-        cmd += " " + args;
-    }
-
-    conn->query(cmd, "", [reply](const QString& result) {
-        if (result.isEmpty()) {
-            reply->setError("No response from mangowc");
+    conn->query(verb, args, [reply = QPointer(reply)](const QString& response, const QString& failure) {
+        if (!reply) return;
+        const QString error = failure.isEmpty() ? MangoJson::errorOf(response) : failure;
+        if (error.isEmpty()) {
+            reply->setValue(response);
         } else {
-            reply->setValue(result);
+            reply->setError(error);
         }
     });
-
-    // For one-shot queries, we return immediately
-    // The response comes via the connection's messageReceived signal
-    // A full implementation would use a request/response correlation map
-    reply->setValue(true);
     return reply;
 }

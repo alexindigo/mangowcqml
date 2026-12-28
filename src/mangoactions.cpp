@@ -1,6 +1,8 @@
 #include "mangoactions.hpp"
 #include "mangoconnection.hpp"
+#include "mangojson.hpp"
 
+#include <QPointer>
 #include <QQmlEngine>
 
 MangoActions* MangoActions::s_instance = nullptr;
@@ -71,18 +73,15 @@ MangoPendingReply* MangoActions::doDispatch(const QString& fullCommand) {
         return reply;
     }
 
-    // Send the command and track the reply
-    // For simplicity, we use a one-shot approach
-    conn->query("dispatch", fullCommand.mid(9), [reply](const QString& result) {
-        if (result.isEmpty()) {
-            reply->setError("No response from mangowc");
+    // mangowc answers {"success":true} or {"error":"..."}
+    conn->query("dispatch", fullCommand.mid(9), [reply = QPointer(reply)](const QString& response, const QString& failure) {
+        if (!reply) return;
+        const QString error = failure.isEmpty() ? MangoJson::errorOf(response) : failure;
+        if (error.isEmpty()) {
+            reply->setValue(true);
         } else {
-            reply->setValue(result);
+            reply->setError(error);
         }
     });
-
-    // For now, immediately return success since mmsg dispatch doesn't return a value
-    // The compositor will process the command asynchronously
-    reply->setValue(true);
     return reply;
 }

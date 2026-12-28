@@ -37,6 +37,14 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
+## Test
+
+```sh
+ctest --test-dir build --output-on-failure
+```
+
+The tests use a stand-in for the mangowc socket. `-DBUILD_TESTING=OFF` leaves them out.
+
 ## Install
 
 ```sh

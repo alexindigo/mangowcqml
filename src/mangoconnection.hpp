@@ -8,6 +8,8 @@
 #include <QQmlEngine>
 #include <qqmlintegration.h>
 
+#include "mangoquery.hpp"
+
 // Singleton managing the mangowc IPC socket connection
 // Handles: discovery, connection, reconnect, watch stream subscriptions
 // Each watch stream gets its own QLocalSocket connection (mmsg-style)
@@ -28,8 +30,8 @@ public:
     QString socketPath() const { return m_socketPath; }
     QString errorString() const { return m_errorString; }
 
-    // Send a one-shot query (get verb) with a callback
-    void query(const QString& verb, const QString& args, std::function<void(const QString&)> callback);
+    // Send a one-shot command on its own connection
+    void query(const QString& verb, const QString& args, MangoQuery::Done done);
 
     // Subscribe to a watch stream on its own connection
     bool watch(const QString& verb, const QString& args);

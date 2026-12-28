@@ -18,6 +18,8 @@ include(GNUInstallDirs)
 set(MANGOWCQML_SOURCES
     src/mangoconnection.cpp
     src/mangoconnection.hpp
+    src/mangoquery.cpp
+    src/mangoquery.hpp
     src/mangoevents.cpp
     src/mangoevents.hpp
     src/mangostate.cpp
@@ -52,6 +54,16 @@ target_include_directories(mangowcqml PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(mangowcqml PRIVATE
     Qt6::Core Qt6::Qml Qt6::Network
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(test_one_shot test/test_one_shot.cpp)
+    target_link_libraries(test_one_shot PRIVATE Qt6::Qml Qt6::Network Qt6::Test)
+    target_compile_definitions(test_one_shot PRIVATE MANGO_IMPORT_PATH="${CMAKE_CURRENT_BINARY_DIR}")
+    add_dependencies(test_one_shot mangowcqml mangowcqmlplugin)
+    add_test(NAME test_one_shot COMMAND test_one_shot)
+endif()
 
 install(TARGETS mangowcqml
     EXPORT mangowcqmlTargets

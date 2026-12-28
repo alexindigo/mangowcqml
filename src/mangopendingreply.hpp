@@ -24,6 +24,8 @@ public:
     QString error() const { return m_error; }
     QVariant value() const { return m_value; }
 
+    // The first result counts. finished() follows from the event loop, so a
+    // caller that got this object just now still hears it.
     void setError(const QString& error);
     void setValue(const QVariant& value);
 

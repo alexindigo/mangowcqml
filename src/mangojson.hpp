@@ -27,6 +27,9 @@ public:
     // Convert camelCase to snake_case
     Q_INVOKABLE QString toSnakeCase(const QString& camelCase) const;
 
+    // The text of mangowc's {"error":"..."} answer, empty for any other reply
+    static QString errorOf(const QString& reply);
+
 private:
     explicit MangoJson(QObject* parent = nullptr);
 
