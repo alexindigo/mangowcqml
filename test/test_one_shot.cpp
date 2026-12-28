@@ -49,6 +49,34 @@ private slots:
         endedOnce(finished);
     }
 
+    // The commands as mangowc 0.17.5 to 0.19.22 read them (docs/bindings/keys.md, src/ipc/ipc.c)
+    void commandText_data() {
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<QString>("command");
+        QTest::newRow("focus") << "MangoActions.focusWindow(7)" << "dispatch focusid,client,7";
+        QTest::newRow("close") << "MangoActions.closeWindow(7)" << "dispatch killclient,client,7";
+        QTest::newRow("tag") << "MangoActions.setTag('DP-1', 3)" << "dispatch viewcrossmon,3,^DP\\-1$";
+        QTest::newRow("spawn") << "MangoActions.spawn('foot -e top')" << "dispatch spawn,foot -e top";
+        QTest::newRow("no arguments") << "MangoActions.dispatch('reload_config')" << "dispatch reload_config";
+        QTest::newRow("raw action") << "MangoActions.sendRaw('dispatch view,2')" << "dispatch view,2";
+        QTest::newRow("version") << "MangoRequests.getVersion()" << "get version";
+        QTest::newRow("clients") << "MangoRequests.getClients()" << "get all-clients";
+        QTest::newRow("monitors") << "MangoRequests.getMonitors()" << "get all-monitors";
+        QTest::newRow("tags") << "MangoRequests.getTags()" << "get all-tags";
+        QTest::newRow("layouts") << "MangoRequests.getLayouts()" << "get layouts";
+        QTest::newRow("cursor") << "MangoRequests.getCursorPos()" << "get cursorpos";
+        QTest::newRow("focused") << "MangoRequests.getFocusingClient()" << "get focusing-client";
+        QTest::newRow("any request") << "MangoRequests.get('monitor', 'DP-1')" << "get monitor DP-1";
+        QTest::newRow("raw request") << "MangoRequests.sendRaw('get keymode')" << "get keymode";
+    }
+
+    void commandText() {
+        QFETCH(QString, code);
+        QFETCH(QString, command);
+        call(code);
+        QTRY_COMPARE(m_commands, QStringList{command});
+    }
+
     void refusedActionSaysWhy() {
         m_answer = [](QLocalSocket* client) { say(client, "{\"error\":\"no client found\"}\n"); };
         auto* reply = call("MangoActions.closeWindow(99)");

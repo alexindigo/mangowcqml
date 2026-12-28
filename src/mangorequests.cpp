@@ -23,35 +23,35 @@ MangoRequests* MangoRequests::create(QQmlEngine* engine, QJSEngine* scriptEngine
 MangoRequests::MangoRequests(QObject* parent) : QObject(parent) {}
 
 MangoPendingReply* MangoRequests::get(const QString& verb, const QString& args) {
-    return doQuery(verb, args);
+    return doQuery("get " + verb, args);
 }
 
 MangoPendingReply* MangoRequests::getVersion() {
-    return doQuery("version", "");
+    return get("version");
 }
 
 MangoPendingReply* MangoRequests::getClients() {
-    return doQuery("all-clients", "");
+    return get("all-clients");
 }
 
 MangoPendingReply* MangoRequests::getMonitors() {
-    return doQuery("all-monitors", "");
+    return get("all-monitors");
 }
 
 MangoPendingReply* MangoRequests::getTags() {
-    return doQuery("all-tags", "");
+    return get("all-tags");
 }
 
 MangoPendingReply* MangoRequests::getLayouts() {
-    return doQuery("layouts", "");
+    return get("layouts");
 }
 
 MangoPendingReply* MangoRequests::getCursorPos() {
-    return doQuery("cursorpos", "");
+    return get("cursorpos");
 }
 
 MangoPendingReply* MangoRequests::getFocusingClient() {
-    return doQuery("focusing-client", "");
+    return get("focusing-client");
 }
 
 MangoPendingReply* MangoRequests::sendRaw(const QString& command) {

@@ -3,6 +3,7 @@
 #include "mangojson.hpp"
 
 #include <QPointer>
+#include <QRegularExpression>
 #include <QQmlEngine>
 
 MangoActions* MangoActions::s_instance = nullptr;
@@ -43,13 +44,13 @@ MangoPendingReply* MangoActions::dispatch(const QString& command, const QVariant
 }
 
 MangoPendingReply* MangoActions::setTag(const QString& outputName, int tagIndex) {
-    // set_tags <monitor> <tagmask> — tagIndex is 1-based, mask is 1 << (tagIndex - 1)
-    const quint32 mask = 1u << (tagIndex - 1);
-    return doDispatch(QString("dispatch set_tags,%1,%2").arg(outputName).arg(mask));
+    // The tag is its number, from 1. The monitor is a pattern that matches
+    // anywhere in a name, so DP-1 alone would also find eDP-1.
+    return doDispatch(QString("dispatch viewcrossmon,%1,^%2$").arg(QString::number(tagIndex), QRegularExpression::escape(outputName)));
 }
 
 MangoPendingReply* MangoActions::focusWindow(int windowId) {
-    return doDispatch(QString("dispatch focusid,%1").arg(windowId));
+    return doDispatch(QString("dispatch focusid,client,%1").arg(windowId));
 }
 
 MangoPendingReply* MangoActions::closeWindow(int windowId) {
